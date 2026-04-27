@@ -9102,6 +9102,18 @@ except Exception as e:
     logger.error(f"Error loading GHL Media routes: {e}")
 
 # ============================================================================
+# COMPOSIO INTEGRATION ROUTES
+# ============================================================================
+try:
+    from routes.composio import router as composio_router
+    app.include_router(composio_router)
+    logger.info("Composio routes loaded successfully")
+except ImportError as e:
+    logger.warning(f"Composio routes not available: {e}")
+except Exception as e:
+    logger.error(f"Error loading Composio routes: {e}")
+
+# ============================================================================
 # KNOWLEDGE BASE ROUTES
 # ============================================================================
 try:
