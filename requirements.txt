@@ -17,6 +17,9 @@ playwright==1.53.0
 email-validator==2.0.0.post2
 cryptography==42.0.8
 
+# Billing
+stripe==11.4.1
+
 # Image processing (lightweight)
 pillow==11.1.0
 

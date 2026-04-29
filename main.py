@@ -1214,14 +1214,31 @@ async def refresh_agent_kb(agent_name: str):
 async def n8n_main_request(request: N8nMainRequest, agent_name: str, session_id: str):
     """Handle main request to n8n workflow with conversational logic"""
     try:
+        # Billing gate: if this agent has a billing requirement, enforce it.
+        # No-op when the agent has no row in agent_billing_requirements.
+        # NOTE: trusts request.user_id; tighten to a JWT-derived id when n8n_main_req moves to Bearer auth.
+        try:
+            from routes.billing import assert_entitled_for_agent
+            assert_entitled_for_agent(request.user_id, agent_name)
+        except ImportError:
+            pass  # billing routes not loaded; skip gating
+
         # Generate a unique request ID
         request_id = request.request_id or str(uuid.uuid4())
-        
+
+        # Record usage (idempotent on request_id). Best-effort — never blocks the call.
+        try:
+            from routes.billing import record_usage
+            record_usage(account_id=request.user_id, agent_id=agent_name,
+                         event_type="message", units=1, request_id=request_id)
+        except Exception:
+            pass
+
         # Email verification removed - email_validation dependency removed
-        
+
         request.agent_name = agent_name
         request.session_id = session_id
-        
+
         # Skip empty messages
         if not request.user_mssg or request.user_mssg.strip() == "":
             logger.info("Skipping empty message")
@@ -9198,6 +9215,18 @@ except ImportError as e:
     logger.warning(f"Templated.io routes not available: {e}")
 except Exception as e:
     logger.error(f"Error loading Templated.io routes: {e}")
+
+# ============================================================================
+# BILLING ROUTES (Stripe Checkout + webhook)
+# ============================================================================
+try:
+    from routes.billing import router as billing_router
+    app.include_router(billing_router)
+    logger.info("Billing routes loaded successfully")
+except ImportError as e:
+    logger.warning(f"Billing routes not available: {e}")
+except Exception as e:
+    logger.error(f"Error loading Billing routes: {e}")
 
 # ============================================================================
 # TWILIO SMS WEBHOOK
