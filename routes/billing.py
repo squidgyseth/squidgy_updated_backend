@@ -154,16 +154,34 @@ def _refresh_entitlements(subscription_id: str) -> None:
 
     sb.table("entitlements").delete().eq("source_subscription_id", subscription_id).execute()
     if sub["status"] in ("active", "trialing"):
-        sb.table("entitlements").insert({
-            "account_id": sub["account_id"],
-            "whitelabel_id": sub["whitelabel_id"],
-            "team_id": prod.get("team_id"),
-            "agent_id": prod.get("agent_id"),
-            "included_units": prod.get("included_units"),
-            "period_start": sub["current_period_start"],
-            "period_end": sub["current_period_end"],
-            "source_subscription_id": subscription_id,
-        }).execute()
+        bundle_ids = prod.get("bundle_team_ids") or []
+        if bundle_ids:
+            # Bundle product → one entitlement row per included team
+            rows = [
+                {
+                    "account_id": sub["account_id"],
+                    "whitelabel_id": sub["whitelabel_id"],
+                    "team_id": tid,
+                    "included_units": prod.get("included_units"),
+                    "period_start": sub["current_period_start"],
+                    "period_end": sub["current_period_end"],
+                    "source_subscription_id": subscription_id,
+                }
+                for tid in bundle_ids
+            ]
+            sb.table("entitlements").insert(rows).execute()
+        else:
+            # Single-team or single-agent product
+            sb.table("entitlements").insert({
+                "account_id": sub["account_id"],
+                "whitelabel_id": sub["whitelabel_id"],
+                "team_id": prod.get("team_id"),
+                "agent_id": prod.get("agent_id"),
+                "included_units": prod.get("included_units"),
+                "period_start": sub["current_period_start"],
+                "period_end": sub["current_period_end"],
+                "source_subscription_id": subscription_id,
+            }).execute()
 
 
 # ---------------------------------------------------------------------------
@@ -476,6 +494,9 @@ class ProductView(BaseModel):
     trial_period_days: int = 0
     billing_interval: str = "month"
     purchase_type: str = "subscription"
+    included_units: Optional[int] = None
+    bundle_team_ids: Optional[list[str]] = None
+    bundle_label: Optional[str] = None
 
 
 class ProductsResponse(BaseModel):
@@ -490,7 +511,8 @@ async def list_products(whitelabel_id: str = "squidgy"):
     res = (
         sb.table("products")
         .select("sku,name,team_id,agent_id,whitelabel_id,currency,stripe_price_id,"
-                "base_monthly_cents,trial_period_days,billing_interval,purchase_type")
+                "base_monthly_cents,trial_period_days,billing_interval,purchase_type,"
+                "included_units,bundle_team_ids,bundle_label")
         .eq("whitelabel_id", whitelabel_id)
         .eq("active", True)
         .execute()
